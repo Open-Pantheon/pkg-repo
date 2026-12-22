@@ -1,0 +1,19 @@
+[Unit]
+Description=Copy the Open Pantheon package repository
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=pkg-repo
+ExecStart=/usr/local/bin/pkg-repo-mirror
+ReadWritePaths=/srv/pkg-repo
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+Nice=10

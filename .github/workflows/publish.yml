@@ -1,0 +1,98 @@
+name: Publish
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  SITE: https://pkgs.mroz.dev.br
+
+jobs:
+  check:
+    name: Look for new releases
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: List the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./fetch-packages.sh list | tee sources.txt
+      - name: Compare with what is published
+        id: compare
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ ! -f open-pantheon.asc ]; then
+            echo "::notice::There is no public key yet; see the setup steps in the README."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ] &&
+            curl -fsSL --retry 3 "$SITE/sources.txt" -o published.txt && cmp -s sources.txt published.txt; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sources
+          path: sources.txt
+          retention-days: 7
+
+  build:
+    name: Build, sign and test
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    environment: signing
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: sources
+      - name: Download the packages and check their digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./fetch-packages.sh download packages < sources.txt
+      - name: Prepare the tools
+        run: docker build --tag pkg-repo-builder - < builder.Dockerfile
+      - name: Build and sign
+        env:
+          SIGNING_SUBKEY: ${{ secrets.SIGNING_SUBKEY }}
+        run: |
+          printf '%s\n' "$SIGNING_SUBKEY" |
+            docker run --rm --interactive --network none --user "$(id -u):$(id -g)" --env HOME=/tmp \
+              --volume "$PWD:/work" --workdir /work pkg-repo-builder \
+              ./build-site.sh packages sources.txt site
+      - name: Install from it on every system
+        run: tests/install.sh site
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5.0.1

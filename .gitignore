@@ -1,0 +1,8 @@
+/packages/
+/site/
+/sources.txt
+/published.txt
+# Never the secret half of a key.
+*subkey*
+*backup.gpg
+*revocation*

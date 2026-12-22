@@ -1,0 +1,10 @@
+[Unit]
+Description=Copy the Open Pantheon package repository every 15 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

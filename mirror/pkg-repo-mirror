@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Copies the Open Pantheon package repository from its main address into a folder that
+# a web server hands out. It only accepts what the project's key has signed, and
+# switches to a new version in one step, so readers never see half of one.
+#
+#   MIRROR_SOURCE  main address            (https://pkgs.mroz.dev.br)
+#   MIRROR_ROOT    where to keep the files (/srv/pkg-repo)
+#   MIRROR_KEY     public key, dearmored   (/etc/pkg-repo/open-pantheon.gpg)
+#
+# The web server's folder is $MIRROR_ROOT/current.
+set -euo pipefail
+
+source=${MIRROR_SOURCE:-https://pkgs.mroz.dev.br}
+root=${MIRROR_ROOT:-/srv/pkg-repo}
+key=${MIRROR_KEY:-/etc/pkg-repo/open-pantheon.gpg}
+
+fetch() { curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 900 --output "$2" "$source/$1"; }
+
+exec 9> "$root/.lock"
+flock --nonblock 9 || { echo "another copy is running"; exit 0; }
+umask 022
+new=$root/.incoming
+rm -rf -- "$new"
+mkdir -p "$new" "$root/versions"
+trap 'rm -rf -- "$new"' EXIT
+
+fetch MANIFEST "$new/MANIFEST"
+if [ -e "$root/current" ] && cmp --silent "$new/MANIFEST" "$root/current/MANIFEST"; then
+  exit 0
+fi
+fetch MANIFEST.asc "$new/MANIFEST.asc"
+gpgv --quiet --keyring "$key" "$new/MANIFEST.asc" "$new/MANIFEST" 2> "$new/gpgv.log" ||
+  { cat "$new/gpgv.log" >&2; echo "the file list is not signed by the project's key; keeping the current version" >&2; exit 1; }
+rm "$new/gpgv.log"
+
+while read -r sha256 name; do
+  case "/$name/" in
+    */../* | //*) echo "refusing the path $name" >&2; exit 1 ;;
+  esac
+  mkdir -p "$new/$(dirname "$name")"
+  if [ -f "$root/current/$name" ] && echo "$sha256  $root/current/$name" | sha256sum --check --status; then
+    ln "$(realpath "$root/current/$name")" "$new/$name"
+  else
+    # %2B: some servers read a plus sign in an address as a space.
+    fetch "${name//+/%2B}" "$new/$name"
+  fi
+done < "$new/MANIFEST"
+(cd "$new" && sha256sum --check --quiet --strict MANIFEST)
+
+version=$(sha256sum "$new/MANIFEST" | cut -c1-16)
+rm -rf -- "${root:?}/versions/$version"
+mv "$new" "$root/versions/$version"
+ln -sfn "versions/$version" "$root/.next"
+mv -T "$root/.next" "$root/current"
+echo "now serving $version, $(wc -l < "$root/current/MANIFEST") files"
+
+# The previous version stays for downloads that have already begun.
+find "$root/versions" -mindepth 1 -maxdepth 1 -type d -printf '%C@ %p\n' | sort -rn | tail -n +3 |
+  cut -d' ' -f2- | while IFS= read -r old; do rm -rf -- "$old"; done
