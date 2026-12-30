@@ -4,7 +4,7 @@
 #   fetch-packages.sh list             one line per package: channel repo tag name sha256
 #   fetch-packages.sh download <dir>   the same list on stdin; into <dir>/<channel>
 #
-# Needs gh, with GH_TOKEN set or a login.
+# Needs jq and gh, with GH_TOKEN set or a login.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -29,7 +29,11 @@ list() {
     case "$channel" in '' | '#'*) continue ;; esac
     path=$(release_path "$repo" "$wanted")
     # Drafts have no public files, and a file without a digest cannot be checked.
-    gh api "$path" --jq '
+    if [[ $repo == Open-Pantheon/Hermes && $wanted == nightly ]]; then
+      gh api "$path" | jq -e -f nightly.jq
+    else
+      gh api "$path"
+    fi | jq -r '
       if .draft then error("the release is a draft") else . end
       | .tag_name as $tag | .assets[]
       | select(.name | test("[.](pkg[.]tar[.]zst|rpm|deb)$"))
@@ -43,7 +47,7 @@ download() {
   local dir=$1 channel repo tag name sha256
   while read -r channel repo tag name sha256; do
     mkdir -p "$dir/$channel"
-    # The same release may serve both channels.
+    # The same release may serve multiple channels.
     local cached=$dir/.cache/$sha256
     if [ ! -f "$cached" ]; then
       mkdir -p "$dir/.cache"

@@ -20,7 +20,7 @@ docker run --detach --name "$id-web" --network "$id" --network-alias packages.te
   --volume "$site:/usr/share/nginx/html:ro" nginx:alpine > /dev/null
 
 declare -A tests
-for image in archlinux:latest fedora:43 fedora:44 ubuntu:24.04 ubuntu:26.04; do
+for image in archlinux:latest fedora:43 fedora:44 fedora:45 ubuntu:24.04 ubuntu:26.04; do
   docker run --rm --network "$id" --volume "$here/client.sh:/client.sh:ro" --volume "$here/../open-pantheon.asc:/open-pantheon.asc:ro" \
     "$image" bash /client.sh http://packages.test "$channel" > "$logs/$image" 2>&1 &
   tests[$image]=$!
