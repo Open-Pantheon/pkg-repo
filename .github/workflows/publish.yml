@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Test nightly selection
+        run: bash tests/nightly.sh
       - name: List the packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,7 +80,9 @@ jobs:
               --volume "$PWD:/work" --workdir /work pkg-repo-builder \
               ./build-site.sh packages sources.txt site
       - name: Install from it on every system
-        run: tests/install.sh site
+        run: |
+          tests/install.sh site stable
+          tests/install.sh site nightly
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: site
