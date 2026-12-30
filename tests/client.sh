@@ -47,7 +47,9 @@ SOURCES
     others=$(apt-cache pkgnames | grep -cE '^(hermes|hermes-kms-.*|gamescope-hermes)$')
     ;;
 esac
-output=$(hermes --version 2>&1)
-version=$(grep -m 1 -oE 'version:? *[0-9][^ ]*' <<< "$output")
+# Say what went wrong: a missing library would otherwise end the test without a word.
+output=$(hermes --version 2>&1) || { printf 'hermes --version failed:\n%s\n' "$output"; exit 1; }
+version=$(grep -m 1 -oE 'version:? *[0-9][^ ]*' <<< "$output") ||
+  { printf 'hermes --version names no version:\n%s\n' "$output"; exit 1; }
 [ -n "$version" ] && [ "$others" -gt 1 ]
 echo "Hermes $version starts; $others packages in the repository"
